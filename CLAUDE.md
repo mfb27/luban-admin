@@ -2,136 +2,122 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Project Overview
+## 项目概述
 
-Luban is a frontend-only admin panel for managing users, models, and system statistics. It communicates with a backend API at `http://localhost:8080`.
+Luban Admin是一个基于Go的管理后台系统,提供用户和模型管理功能。项目采用前后端分离架构,前端使用原生HTML/CSS/JavaScript,后端使用Go提供RESTful API。
 
-## Development
+## 技术栈
 
-### Running the Application
+- **后端**: Go
+- **前端**: 原生HTML/CSS/JavaScript（无框架）
+- **认证**: JWT Token（Bearer Token）
 
-- Open `login.html` in a browser to access the login page
-- After successful login, navigate to `index.html` for the main dashboard
-- Backend must be running on `http://localhost:8080`
+## 运行项目
 
-### API Base URL
+```bash
+# 后端服务器目录
+D:\space\luban
+# 服务器默认监听8080端口
+```
 
-The frontend automatically detects the environment:
-- **Development**: `http://localhost:8080` (when on localhost/127.0.0.1)
-- **Production**: Empty string (assumes relative paths)
+## 项目结构
 
-## Architecture
+```
+luban-admin/
+├── app.js              
+├── index.html          # 管理后台主页面
+├── login.html          # 管理员登录页面
+├── .gitignore
+└── .claude/
+    └── settings.local.json
+```
 
-### State Management
+## API端点
 
-The application uses a global `state` object (`app.js:2-10`) to manage:
-- `token`: JWT token from localStorage
-- `users`: Array of user objects
-- `models`: Array of model objects
-- `selectedUserIds`: Set of selected user IDs for batch operations
-- `selectedModels`: Set of selected model IDs for batch operations
-- `currentTab`: Currently active tab ('dashboard', 'users', or 'models')
-- `theme`: Current theme ('light' or 'dark')
+### 认证相关
+- `POST /api/admin/login` - 管理员登录（传递email和password）
+- `GET /api/admin/me` - 获取当前管理员信息（需要Bearer Token）
 
-### API Wrapper
+### 用户管理
+- `GET /api/admin/users` - 获取所有用户
+- `POST /api/admin/users` - 创建新用户（name, email, password, status）
+- `GET /api/admin/users/:id` - 获取单个用户
+- `PUT /api/admin/users/:id` - 更新用户（name, email, status；密码可选）
+- `DELETE /api/admin/users/:id` - 删除用户
+- `PUT /api/admin/users/batch/status` - 批量更新用户状态（user_ids, status）
+- `DELETE /api/admin/users/batch` - 批量删除用户（user_ids）
 
-The `api(path, options)` function (`app.js:197-242`) handles:
-- Token injection (Bearer authentication)
-- Response parsing and data extraction
-- Error handling and 401 redirect to login
-- Consistent API response format parsing
+### 模型管理
+- `GET /api/admin/models` - 获取所有模型
+- `POST /api/admin/models` - 创建新模型（name, model_id, status, description）
+- `GET /api/admin/models/:id` - 获取单个模型
+- `PUT /api/admin/models/:id` - 更新模型
+- `DELETE /api/admin/models/:id` - 删除模型
+- `POST /api/admin/models/batch/activate` - 批量激活模型（model_ids）
+- `POST /api/admin/models/batch/deactivate` - 批量禁用模型（model_ids）
+- `POST /api/admin/models/batch/delete` - 批量删除模型（model_ids）
 
-**API Response Structure**: Most endpoints return `{ data: {...}, message: "..." }`. The `api()` function extracts the `data` field automatically.
+## 数据结构
 
-### Data Loading Pattern
+### User对象
+```javascript
+{
+  id: number,
+  name: string,
+  email: string,
+  password_hash: string,
+  status: 'active' | 'inactive',
+  created_at: string,
+  last_login_at: string
+}
+```
 
-Each tab follows a consistent pattern:
-1. Call `api(endpoint)` to fetch data
-2. Extract arrays from response (e.g., `response.users`, `response.models`)
-3. Validate data structure (array check)
-4. Call render function with data
-5. Handle errors with `showAlert()`
+### Model对象
+```javascript
+{
+  id: number,
+  name: string,
+  model_id: string,
+  status: 'active' | 'inactive',
+  description: string,
+  created_at: string
+}
+```
 
-See `loadUsers()` (`app.js:424-474`) and `loadModels()` (`app.js:558-607`) for examples.
+## 前端架构
 
-### Rendering Pattern
+### 状态管理
+前端使用全局`state`对象存储:
+- `token`: JWT Token（存储在localStorage）
+- `users`: 用户列表
+- `models`: 模型列表
+- `selectedUserIds`: 选中的用户ID集合
+- `selectedModels`: 选中的模型ID集合
+- `currentTab`: 当前标签页
+- `theme`: 主题（light/dark）
 
-The render functions generate HTML strings using template literals:
-1. Check for empty data → show empty state
-2. Map over data to create table rows
-3. Handle null/undefined values with fallbacks (e.g., `'N/A'`)
-4. Determine status classes and text based on status field
-5. Inject icons based on action (edit, activate/deactivate, delete)
+### API调用
+所有API调用通过`api()`函数统一处理:
+- 自动添加Authorization header
+- 自动提取响应中的`data`字段
+- 统一错误处理（401自动登出）
+- Base URL自动检测（localhost:8080或空字符串）
 
-See `renderUsers()` (`app.js:476-555`) and `renderModels()` (`app.js:610-712`).
+### 核心功能
+- **用户管理**: 表格展示、添加/编辑/删除、批量激活/禁用/删除、单行选择
+- **模型管理**: 表格展示、添加/编辑/删除、批量操作、单行选择
+- **主题切换**: 支持深色/浅色模式
+- **响应式设计**: 移动端侧边栏响应
 
-### Authentication Flow
+### 表格事件处理
+使用`cloneNode()`移除旧的事件监听器,然后添加新的事件委托。这解决了表格重新渲染时事件监听器堆积的问题。
 
-1. Login (`login.html`): POST to `/api/admin/login`, store token in localStorage
-2. Protected routes: Check `state.token` on page load
-3. Invalid token: Redirect to `/login.html`
-4. API calls: Attach `Authorization: Bearer {token}` header
-5. 401 response: Clear token and redirect to login
+## 开发注意事项
 
-## Key Components
-
-### Modals
-
-Two modal systems exist:
-- **User Modal** (`app.js:714-789`): Create/edit users
-- **Model Modal** (`app.js:917-1026`): Create/edit models
-
-Both use the same pattern: form submission → API call → reload data → close modal.
-
-### Batch Operations
-
-Models support batch operations (`app.js:124-175`):
-- Delete: POST `/api/admin/models/batch/delete`
-- Activate: POST `/api/admin/models/batch/activate`
-- Deactivate: POST `/api/admin/models/batch/deactivate`
-
-Users support batch status updates (`app.js:813-855`):
-- POST `/api/admin/users/batch/status`
-
-Both require selection state management with `Set` objects.
-
-### Theme System
-
-CSS variables in `:root` define the design system:
-- Colors: `--primary`, `--bg-primary`, `--text-primary`, etc.
-- Elevation: `--shadow-sm`, `--shadow-md`, `--shadow-lg`
-- Spacing: `--space-1` through `--space-8`
-- Border radius: `--radius-sm` through `--radius-xl`
-- Dark mode overrides in `html[data-theme="dark"]`
-
-Theme applied via `applyTheme()` function and stored in localStorage.
-
-### Data Types
-
-**User Object**:
-- `id`: string/number
-- `name`: string
-- `email`: string
-- `status`: 'active' | 'inactive'
-- `created_at`: timestamp or ISO string
-- `last_login_at`: timestamp or ISO string
-- `message_count`: number (if available)
-- `session_count`: number (if available)
-
-**Model Object**:
-- `id`: string/number
-- `name`: string
-- `model_id`: string
-- `status`: 'active' | 'inactive'
-- `description`: string
-- `created_at`: timestamp or ISO string
-- `message_count`: number (if available)
-
-## Styling
-
-- **CSS Variables**: Use theme variables for all colors, spacing, and shadows
-- **Responsive**: Sidebar hidden on mobile (< 1024px) with overlay
-- **Accessibility**: `:focus-visible` styles for keyboard navigation
-- **Transitions**: CSS variables for smooth transitions (`--transition-fast`, `--transition-base`, `--transition-slow`)
-- **Empty States**: Reusable `.empty-state` component with icon and title
-
+1. **Token验证**: 所有需要认证的API调用都必须在请求头中包含`Authorization: Bearer <token>`
+2. **错误处理**: `api()`函数会捕获错误并重新抛出,前端需要try-catch处理
+3. **数据格式**: API响应统一使用`{ success: boolean, data: any, message: string }`格式
+4. **批量操作**: 批量操作前需要先选择数据,操作完成后自动清除选择并刷新列表
+5. **主题持久化**: 主题设置存储在localStorage中
+6. **日期格式化**: 所有日期字段都使用`formatDate()`函数格式化
+7. **模态框**: 点击遮罩层或按ESC键可以关闭模态框

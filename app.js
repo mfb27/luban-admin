@@ -9,6 +9,91 @@ const state = {
     selectedModels: new Set()
 };
 
+// 确认弹框配置
+let confirmCallback = null;
+
+// 显示自定义确认弹框
+function showConfirmModal(options, callback) {
+    const {
+        title = '确认操作',
+        message = '确定要执行此操作吗？',
+        type = 'warning' // 'warning', 'danger', 'info'
+    } = options;
+
+    const modal = document.getElementById('confirmModal');
+    const titleEl = document.getElementById('confirmTitle');
+    const messageEl = document.getElementById('confirmMessage');
+    const iconEl = document.getElementById('confirmIcon');
+    const cancelBtn = document.getElementById('confirmCancelBtn');
+    const confirmBtn = document.getElementById('confirmConfirmBtn');
+
+    if (!modal) return;
+
+    // 设置内容
+    titleEl.textContent = title;
+    messageEl.textContent = message;
+
+    // 设置图标
+    iconEl.className = 'confirm-icon ' + type;
+    let iconSvg = '';
+    if (type === 'danger') {
+        // 警告/删除图标
+        iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    } else if (type === 'info') {
+        // 信息图标
+        iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>';
+    } else {
+        // 默认警告图标
+        iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    }
+    iconEl.innerHTML = iconSvg;
+
+    // 设置按钮文本（如果是危险操作）
+    if (type === 'danger') {
+        confirmBtn.textContent = '删除';
+        confirmBtn.classList.add('btn-danger');
+    } else {
+        confirmBtn.textContent = '确定';
+        confirmBtn.classList.remove('btn-danger');
+    }
+
+    confirmCallback = callback;
+
+    // 显示弹框
+    modal.classList.add('active');
+
+    // 绑定事件
+    cancelBtn.onclick = () => {
+        closeModal();
+    };
+
+    confirmBtn.onclick = () => {
+        if (confirmCallback) confirmCallback(true);
+        closeModal();
+    };
+
+    function closeModal() {
+        modal.classList.remove('active');
+        confirmCallback = null;
+    }
+
+    // ESC 键关闭
+    function handleKeydown(e) {
+        if (e.key === 'Escape') {
+            closeModal();
+            document.removeEventListener('keydown', handleKeydown);
+        }
+    }
+    document.addEventListener('keydown', handleKeydown);
+
+    // 点击遮罩关闭
+    modal.onclick = (e) => {
+        if (e.target === modal) {
+            closeModal();
+        }
+    };
+}
+
 // API 基础 URL
 const API_BASE_URL = getApiBaseUrl();
 
@@ -66,9 +151,15 @@ function initUserTableEvents() {
         if (target.id === 'selectAllUsers') {
             const isChecked = target.checked;
             console.log('处理用户全选复选框, checked:', isChecked, '点击次数:', e.detail || 1);
+
+            // 只选中数据行的复选框，排除表头的全选复选框
             const allCheckboxes = document.querySelectorAll('.user-checkbox');
             console.log('找到所有用户复选框数量:', allCheckboxes.length);
+
             allCheckboxes.forEach(checkbox => {
+                // 跳过表头的全选复选框
+                if (checkbox.id === 'selectAllUsers') return;
+
                 checkbox.checked = isChecked;
                 const userId = checkbox.value;
                 if (isChecked && userId) {
@@ -82,7 +173,7 @@ function initUserTableEvents() {
         }
 
         // 处理行复选框
-        const checkboxes = newTableRef.querySelectorAll('.user-checkbox');
+        const checkboxes = finalTable.querySelectorAll('.user-checkbox');
         if (checkboxes.length > 0) {
             for (let i = 0; i < checkboxes.length; i++) {
                 const cb = checkboxes[i];
@@ -97,8 +188,8 @@ function initUserTableEvents() {
                         }
 
                         // 更新全选框状态
-                        const checkedCount = newTableRef.querySelectorAll('.user-checkbox:checked').length;
-                        const totalCount = newTableRef.querySelectorAll('.user-checkbox').length;
+                        const checkedCount = finalTable.querySelectorAll('.user-checkbox:checked').length;
+                        const totalCount = finalTable.querySelectorAll('.user-checkbox').length;
                         const selectAll = document.getElementById('selectAllUsers');
                         if (selectAll) {
                             selectAll.checked = totalCount > 0 && checkedCount === totalCount;
@@ -137,108 +228,7 @@ function initUserTableEvents() {
     }
 }
 
-// 初始化模型表格事件（使用cloneNode移除旧监听器）
-function initModelTableEvents() {
-    console.log('initModelTableEvents 被调用');
-    const table = document.getElementById('modelTable');
-    if (!table) {
-        console.log('modelTable 元素不存在');
-        return;
-    }
-    console.log('modelTable 元素存在，行数:', table.rows.length);
 
-    // 移除旧的 table 元素，创建新的
-    const newTable = table.cloneNode(true);
-    table.parentNode.replaceChild(newTable, table);
-
-    const newTableRef = document.getElementById('modelTable');
-    if (!newTableRef) return;
-
-    // 为新 table 添加事件委托
-    console.log('添加 change 事件监听器到 table');
-    newEventsTable.addEventListener('change', function(e) {
-        const target = e.target;
-        console.log('模型表格 change 事件触发:', {
-            targetId: target.id,
-            targetClasses: target.className,
-            targetType: target.type
-        });
-
-        // 处理全选复选框
-        if (target.id === 'selectAllModels') {
-            const isChecked = target.checked;
-            console.log('处理全选复选框, checked:', isChecked, '点击次数:', e.detail || 1);
-            const allCheckboxes = document.querySelectorAll('.model-checkbox');
-            console.log('找到所有模型复选框数量:', allCheckboxes.length);
-            allCheckboxes.forEach(checkbox => {
-                checkbox.checked = isChecked;
-                const modelId = checkbox.dataset.modelId;
-                if (isChecked && modelId) {
-                    state.selectedModels.add(modelId);
-                } else if (!isChecked && modelId) {
-                    state.selectedModels.delete(modelId);
-                }
-            });
-            updateFloatingActionBar();
-            return;
-        }
-
-        // 处理行复选框
-        const checkboxes = newTableRef.querySelectorAll('.model-checkbox');
-        console.log('找到', checkboxes.length, '个行复选框');
-        if (checkboxes.length > 0) {
-            for (let i = 0; i < checkboxes.length; i++) {
-                const cb = checkboxes[i];
-                if (cb === target) {
-                    const modelId = cb.dataset.modelId;
-                    console.log('匹配到行复选框, modelId:', modelId, 'checked:', cb.checked);
-                    if (modelId) {
-                        if (cb.checked) {
-                            state.selectedModels.add(modelId);
-                        } else {
-                            state.selectedModels.delete(modelId);
-                        }
-
-                        // 更新全选框状态
-                        const checkedCount = newTableRef.querySelectorAll('.model-checkbox:checked').length;
-                        const totalCount = newTableRef.querySelectorAll('.model-checkbox').length;
-                        const selectAll = document.getElementById('selectAllModels');
-                        if (selectAll) {
-                            selectAll.checked = totalCount > 0 && checkedCount === totalCount;
-                            selectAll.indeterminate = checkedCount > 0 && checkedCount < totalCount;
-                        }
-
-                        updateFloatingActionBar();
-                        console.log('state.selectedModels:', Array.from(state.selectedModels));
-                    }
-                    break;
-                }
-            }
-        }
-    });
-
-    // 绑定浮动操作栏按钮事件
-    const batchDeleteBtn = document.getElementById('batchDeleteBtn');
-    const batchActivateBtn = document.getElementById('batchActivateBtn');
-    const batchDeactivateBtn = document.getElementById('batchDeactivateBtn');
-    const clearSelectionBtn = document.getElementById('clearSelectionBtn');
-
-    if (batchDeleteBtn) {
-        batchDeleteBtn.addEventListener('click', () => handleBatchOperation('delete'));
-    }
-
-    if (batchActivateBtn) {
-        batchActivateBtn.addEventListener('click', () => handleBatchOperation('activate'));
-    }
-
-    if (batchDeactivateBtn) {
-        batchDeactivateBtn.addEventListener('click', () => handleBatchOperation('deactivate'));
-    }
-
-    if (clearSelectionBtn) {
-        clearSelectionBtn.addEventListener('click', clearSelection);
-    }
-}
 
 // 更新浮动操作栏
 function updateFloatingActionBar() {
@@ -288,6 +278,7 @@ function clearUserSelection() {
     document.querySelectorAll('.user-checkbox').forEach(cb => cb.checked = false);
     document.getElementById('selectAllUsers').checked = false;
     document.getElementById('selectAllUsers').indeterminate = false;
+    state.selectedUserIds.clear();
     updateUserFloatingActionBar();
 }
 
@@ -308,41 +299,48 @@ async function handleBatchOperation(operation) {
 
     const operationName = operationNames[operation];
 
-    if (!confirm(`确定要${operationName}选中的 ${selectedCount} 个模型吗？`)) {
-        return;
-    }
+    // 使用自定义确认弹框
+    const isDelete = operation === 'delete';
+    showConfirmModal({
+        title: `确认${operationName}`,
+        message: `确定要${operationName}选中的 ${selectedCount} 个模型吗？`,
+        type: isDelete ? 'danger' : 'warning'
+    }, async (confirmed) => {
+        if (!confirmed) return;
 
-    showLoadingOverlay();
+        showLoadingOverlay();
 
-    try {
-        const modelIds = Array.from(state.selectedModels);
+        try {
+            const modelIds = Array.from(state.selectedModels);
 
-        if (operation === 'delete') {
-            // 批量删除
-            await api('/api/admin/models/batch/delete', {
-                method: 'POST',
-                body: JSON.stringify({ model_ids: modelIds })
-            });
-            showAlert('model', 'success', `成功删除 ${selectedCount} 个模型`);
-        } else if (operation === 'activate' || operation === 'deactivate') {
-            // 批量激活/禁用
-            const newStatus = operation === 'activate' ? 'active' : 'inactive';
-            const endpoint = operation === 'activate' ? 'activate' : 'deactivate';
-            await api(`/api/admin/models/batch/${endpoint}`, {
-                method: 'POST',
-                body: JSON.stringify({ model_ids: modelIds })
-            });
-            const actionName = operation === 'activate' ? '激活' : '禁用';
-            showAlert('model', 'success', `成功${actionName} ${selectedCount} 个模型`);
+            if (operation === 'delete') {
+                await api('/api/admin/models/batch/delete', {
+                    method: 'POST',
+                    body: JSON.stringify({ model_ids: modelIds })
+                });
+                showAlert('model', 'success', `成功删除 ${selectedCount} 个模型`);
+            } else if (operation === 'activate' || operation === 'deactivate') {
+                const newStatus = operation === 'activate' ? 'active' : 'inactive';
+                const endpoint = operation === 'activate' ? 'activate' : 'deactivate';
+                await api(`/api/admin/models/batch/${endpoint}`, {
+                    method: 'POST',
+                    body: JSON.stringify({ model_ids: modelIds })
+                });
+                const actionName = operation === 'activate' ? '激活' : '禁用';
+                showAlert('model', 'success', `成功${actionName} ${selectedCount} 个模型`);
+            }
+
+            clearSelection();
+            loadModels();
+        } catch (error) {
+            showAlert('model', 'error', `批量${operationNames[operation]}失败: ${error.message}`);
+        } finally {
+            hideLoadingOverlay();
+            // 临时注释：initTableEvents()导致批量操作被重复调用
+            // TODO: 重构事件处理，避免每次操作后重新初始化
+            // initTableEvents();
         }
-
-        clearSelection();
-        loadModels();
-    } catch (error) {
-        showAlert('model', 'error', `批量${operationNames[operation]}失败: ${error.message}`);
-    } finally {
-        hideLoadingOverlay();
-    }
+    });
 }
 
 // 显示加载遮罩
@@ -406,7 +404,7 @@ async function api(path, options = {}) {
             throw new Error(body.message);
         }
         throw new Error(body?.error || body || `HTTP ${response.status}`);
-    } catch (error) {
+        } catch (error) {
         console.error('API请求失败:', error);
         throw error;
     }
@@ -436,7 +434,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // 数据加载完成后初始化表格事件
         initTableEvents();
-    } catch (error) {
+        } catch (error) {
         console.error('初始化失败:', error);
         if (error.message.includes('登录已过期')) {
             logout();
@@ -474,9 +472,6 @@ async function switchTab(tabName) {
             await loadModels();
             break;
     }
-
-    // 数据加载完成后初始化表格事件
-    initTableEvents();
 }
 
 // 加载仪表板
@@ -554,7 +549,7 @@ async function loadDashboard() {
             recentActivityEl.innerHTML = `<div style="display: flex; flex-direction: column;">${activities.join('')}</div>`;
         }
 
-    } catch (error) {
+        } catch (error) {
         console.error('加载仪表板失败:', error);
         document.getElementById('recentActivity').innerHTML = `
             <div class="empty-state">
@@ -641,83 +636,10 @@ async function loadUsers() {
 
         state.users = users;
         renderUsers(users);
-    } catch (error) {
+        } catch (error) {
         console.error('加载用户列表失败:', error);
         showAlert('user', 'error', '加载用户列表失败: ' + error.message);
     }
-}
-
-// 初始化用户表格事件（使用事件委托）
-function initUserTableEvents() {
-    const userTable = document.getElementById('userTable');
-    if (!userTable) {
-        console.log('用户表格不存在，跳过初始化');
-        return;
-    }
-
-    console.log('初始化用户表格事件，行数:', userTable.rows.length);
-
-    // 先移除所有旧的事件监听器
-    const newTable = userTable.cloneNode(true);
-    userTable.parentNode.replaceChild(newTable, userTable);
-
-    const finalTable = document.getElementById('userTable');
-    if (!finalTable) return;
-
-    // 为新表格添加事件委托
-    console.log('添加用户表格 change 事件监听器');
-    finalTable.addEventListener('change', function(e) {
-        const target = e.target;
-
-        // 处理全选复选框
-        if (target.id === 'selectAllUsers') {
-            const isChecked = target.checked;
-            console.log('处理用户全选复选框, checked:', isChecked, '点击次数:', e.detail || 1);
-            const allCheckboxes = document.querySelectorAll('.user-checkbox');
-            console.log('找到所有用户复选框数量:', allCheckboxes.length);
-            allCheckboxes.forEach(checkbox => {
-                checkbox.checked = isChecked;
-                const userId = checkbox.value;
-                if (isChecked && userId) {
-                    state.selectedUserIds.add(userId);
-                } else if (!isChecked && userId) {
-                    state.selectedUserIds.delete(userId);
-                }
-            });
-            updateUserFloatingActionBar();
-            return;
-        }
-
-        // 处理行复选框
-        const checkboxes = finalTable.querySelectorAll('.user-checkbox');
-        if (checkboxes.length > 0) {
-            for (let i = 0; i < checkboxes.length; i++) {
-                const cb = checkboxes[i];
-                if (cb === target) {
-                    const userId = cb.value;
-                    if (userId) {
-                        if (cb.checked) {
-                            state.selectedUserIds.add(userId);
-                        } else {
-                            state.selectedUserIds.delete(userId);
-                        }
-
-                        // 更新全选框状态
-                        const checkedCount = finalTable.querySelectorAll('.user-checkbox:checked').length;
-                        const totalCount = finalTable.querySelectorAll('.user-checkbox').length;
-                        const selectAll = document.getElementById('selectAllUsers');
-                        if (selectAll) {
-                            selectAll.checked = totalCount > 0 && checkedCount === totalCount;
-                            selectAll.indeterminate = checkedCount > 0 && checkedCount < totalCount;
-                        }
-
-                        updateUserFloatingActionBar();
-                    }
-                    break;
-                }
-            }
-        }
-    });
 }
 
 // 渲染用户列表
@@ -775,20 +697,20 @@ function renderUsers(users) {
             <td>
                 <div class="action-buttons">
                     <button class="btn btn-secondary btn-icon" onclick="editUser('${user.id}')" title="编辑">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
                             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                             <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                         </svg>
                     </button>
                     <button class="btn btn-${statusBtnClass} btn-icon" onclick="toggleUserStatus('${user.id}', '${user.status}')" title="${statusLabel}">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
                             ${user.status === 'active'
                                 ? '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/>'
                                 : '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'}
                         </svg>
                     </button>
                     <button class="btn btn-danger btn-icon" onclick="deleteUser('${user.id}')" title="删除">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
                             <polyline points="3 6 5 6 21 6"/>
                             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
                         </svg>
@@ -846,7 +768,7 @@ async function loadModels() {
 
         state.models = models;
         renderModels(models);
-    } catch (error) {
+        } catch (error) {
         console.error('加载模型列表失败:', error);
         showAlert('model', 'error', '加载模型列表失败: ' + error.message);
     }
@@ -913,20 +835,20 @@ function renderModels(models) {
                 <td>
                     <div class="action-buttons">
                         <button class="btn btn-secondary btn-icon" onclick="editModel('${id}')" title="编辑">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
                                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                             </svg>
                         </button>
                         <button class="btn btn-${statusBtnClass} btn-icon" onclick="toggleModelStatus('${id}', '${status}')" title="${statusLabel}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
                                 ${status === 'active'
                                     ? '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/>'
                                     : '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'}
                             </svg>
                         </button>
                         <button class="btn btn-danger btn-icon" onclick="deleteModel('${id}')" title="删除">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
                                 <polyline points="3 6 5 6 21 6"/>
                                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
                             </svg>
@@ -936,7 +858,7 @@ function renderModels(models) {
             </tr>
         `;
         }).join('');
-    } catch (error) {
+        } catch (error) {
         console.error('渲染模型列表失败:', error);
         showAlert('model', 'error', '渲染模型列表失败: ' + error.message);
         // 显示错误状态
@@ -988,9 +910,15 @@ function initModelTableEvents() {
         if (target.id === 'selectAllModels') {
             const isChecked = target.checked;
             console.log('处理全选复选框, checked:', isChecked, '点击次数:', e.detail || 1);
+
+            // 只选中数据行的复选框，排除表头的全选复选框
             const allCheckboxes = document.querySelectorAll('.model-checkbox');
             console.log('找到所有模型复选框数量:', allCheckboxes.length);
+
             allCheckboxes.forEach(checkbox => {
+                // 跳过表头的全选复选框
+                if (checkbox.id === 'selectAllModels') return;
+
                 checkbox.checked = isChecked;
                 const modelId = checkbox.dataset.modelId;
                 if (isChecked && modelId) {
@@ -1059,108 +987,6 @@ function initModelTableEvents() {
         clearSelectionBtn.addEventListener('click', clearSelection);
     }
 }
-    console.log('开始渲染模型列表，模型数量:', models.length);
-    const tbody = document.getElementById('modelTableBody');
-
-    if (models.length === 0) {
-        console.log('没有模型数据，显示空状态');
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="7">
-                    <div class="empty-state">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                            <line x1="9" y1="9" x2="15" y2="15"/>
-                            <line x1="15" y1="9" x2="9" y2="15"/>
-                        </svg>
-                        <div class="empty-state-title">暂无模型数据</div>
-                    </div>
-                </td>
-            </tr>
-        `;
-        return;
-    }
-
-    console.log('渲染模型数据...');
-    try {
-        tbody.innerHTML = models.map(model => {
-            console.log('渲染单个模型:', model);
-
-            // 安全处理可能为null或undefined的值
-            const id = model.id || 'N/A';
-            const name = model.name || 'N/A';
-            const modelId = model.model_id || 'N/A';
-            const status = model.status || 'unknown';
-            const description = model.description || '-';
-            const createdAt = model.created_at ? formatDate(model.created_at) : 'N/A';
-
-            const statusClass = status === 'active' ? 'active' : 'inactive';
-            const statusText = status === 'active' ? '激活' : status === 'inactive' ? '禁用' : '未知';
-            const statusLabel = status === 'active' ? '禁用' : '启用';
-            const statusBtnClass = status === 'active' ? 'danger' : 'success';
-
-            return `
-            <tr>
-                <td>
-                    <input type="checkbox" class="model-checkbox" data-model-id="${id}" title="选择此模型">
-                </td>
-                <td>${id}</td>
-                <td>${name}</td>
-                <td>${modelId}</td>
-                <td>
-                    <span class="status-badge ${statusClass}">
-                        <span class="status-dot"></span>
-                        ${statusText}
-                    </span>
-                </td>
-                <td>${description}</td>
-                <td>${createdAt}</td>
-                <td>
-                    <div class="action-buttons">
-                        <button class="btn btn-secondary btn-icon" onclick="editModel('${id}')" title="编辑">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
-                                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                            </svg>
-                        </button>
-                        <button class="btn btn-${statusBtnClass} btn-icon" onclick="toggleModelStatus('${id}', '${status}')" title="${statusLabel}">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
-                                ${status === 'active'
-                                    ? '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/>'
-                                    : '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'}
-                            </svg>
-                        </button>
-                        <button class="btn btn-danger btn-icon" onclick="deleteModel('${id}')" title="删除">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
-                                <polyline points="3 6 5 6 21 6"/>
-                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                            </svg>
-                        </button>
-                    </div>
-                </td>
-            </tr>
-        `;
-        }).join('');
-    } catch (error) {
-        console.error('渲染模型列表失败:', error);
-        showAlert('model', 'error', '渲染模型列表失败: ' + error.message);
-        // 显示错误状态
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="8">
-                    <div class="empty-state">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                            <circle cx="12" cy="12" r="10"/>
-                            <line x1="12" y1="8" x2="12" y2="12"/>
-                            <line x1="12" y1="16" x2="12.01" y2="16"/>
-                        </svg>
-                        <div class="empty-state-title">加载数据时发生错误</div>
-                    </div>
-                </td>
-            </tr>
-        `;
-    }
-}
 
 // 显示用户模态框
 function showUserModal(userId = null) {
@@ -1192,8 +1018,16 @@ function showUserModal(userId = null) {
 }
 
 // 关闭用户模态框
-function closeUserModal() {
-    document.getElementById('userModal').classList.remove('active');
+function closeUserModal(event) {
+    // 阻止事件冒泡，避免触发遮罩层的关闭逻辑
+    if (event) {
+        event.stopPropagation();
+    }
+    const modal = document.getElementById('userModal');
+    modal.classList.remove('active');
+    // 重置表单
+    document.getElementById('userForm').reset();
+    document.getElementById('userId').value = '';
 }
 
 // 编辑用户
@@ -1234,7 +1068,7 @@ async function saveUser(event) {
 
         closeUserModal();
         loadUsers();
-    } catch (error) {
+        } catch (error) {
         showAlert('user', 'error', error.message);
     }
 }
@@ -1244,21 +1078,25 @@ async function toggleUserStatus(userId, currentStatus) {
     const newStatus = currentStatus === 'active' ? 'inactive' : 'active';
     const action = newStatus === 'active' ? '启用' : '禁用';
 
-    if (!confirm(`确定要${action}该用户吗？`)) {
-        return;
-    }
+    showConfirmModal({
+        title: `确认${action}`,
+        message: `确定要${action}该用户吗？`,
+        type: 'warning'
+    }, async (confirmed) => {
+        if (!confirmed) return;
 
-    try {
-        await api(`/api/admin/users/${userId}`, {
-            method: 'PUT',
-            body: JSON.stringify({ status: newStatus })
-        });
+        try {
+            await api(`/api/admin/users/${userId}`, {
+                method: 'PUT',
+                body: JSON.stringify({ status: newStatus })
+            });
 
-        showAlert('user', 'success', `用户${action}成功`);
-        loadUsers();
-    } catch (error) {
-        showAlert('user', 'error', error.message);
-    }
+            showAlert('user', 'success', `用户${action}成功`);
+            loadUsers();
+        } catch (error) {
+            showAlert('user', 'error', error.message);
+        }
+    });
 }
 
 // 批量更新用户状态
@@ -1271,15 +1109,18 @@ async function batchUpdateStatus(status) {
         return;
     }
 
-    if (!confirm(`确定要${action}选中的 ${userIds.length} 个用户吗？`)) {
-        return;
-    }
+    showConfirmModal({
+        title: `确认${action}`,
+        message: `确定要${action}选中的 ${userIds.length} 个用户吗？`,
+        type: 'warning'
+    }, async (confirmed) => {
+        if (!confirmed) return;
 
-    // 禁用按钮防止重复点击
-    const buttons = document.querySelectorAll('.selection-actions .btn');
-    buttons.forEach(btn => {
+        // 禁用浮动操作栏按钮防止重复点击
+        const actionBar = document.getElementById('userFloatingActionBar');
+    const buttons = actionBar ? actionBar.querySelectorAll('.btn') : [];
+        buttons.forEach(btn => {
         btn.disabled = true;
-        btn.classList.add('btn-loading');
     });
 
     try {
@@ -1292,17 +1133,20 @@ async function batchUpdateStatus(status) {
         });
 
         showAlert('user', 'success', `成功${action} ${result.updated_count} 个用户`);
-        clearSelection();
+        clearUserSelection();
         loadUsers();
-    } catch (error) {
+        } catch (error) {
         showAlert('user', 'error', error.message);
     } finally {
         // 恢复按钮状态
         buttons.forEach(btn => {
             btn.disabled = false;
-            btn.classList.remove('btn-loading');
         });
-    }
+        // 临时注释：initTableEvents()导致批量操作被重复调用
+        // TODO: 重构事件处理，避免每次操作后重新初始化
+        // initTableEvents();
+        }
+    });
 }
 
 // 批量删除用户
@@ -1314,55 +1158,65 @@ async function batchDeleteUsers() {
         return;
     }
 
-    if (!confirm(`确定要删除选中的 ${userIds.length} 个用户吗？此操作不可恢复！`)) {
-        return;
-    }
+    showConfirmModal({
+        title: '确认删除',
+        message: `确定要删除选中的 ${userIds.length} 个用户吗？此操作不可恢复！`,
+        type: 'danger'
+    }, async (confirmed) => {
+        if (!confirmed) return;
 
-    // 禁用按钮防止重复点击
-    const buttons = document.querySelectorAll('.selection-actions .btn');
-    buttons.forEach(btn => {
-        btn.disabled = true;
-        btn.classList.add('btn-loading');
-    });
-
-    try {
-        const result = await api('/api/admin/users/batch', {
-            method: 'DELETE',
-            body: JSON.stringify({
-                user_ids: userIds
-            })
-        });
-
-        showAlert('user', 'success', `成功删除 ${result.deleted_count} 个用户`);
-        clearSelection();
-        loadUsers();
-    } catch (error) {
-        showAlert('user', 'error', error.message);
-    } finally {
-        // 恢复按钮状态
+        // 禁用浮动操作栏按钮防止重复点击
+        const actionBar = document.getElementById('userFloatingActionBar');
+        const buttons = actionBar ? actionBar.querySelectorAll('.btn') : [];
         buttons.forEach(btn => {
-            btn.disabled = false;
-            btn.classList.remove('btn-loading');
+            btn.disabled = true;
         });
-    }
+
+        try {
+            const result = await api('/api/admin/users/batch', {
+                method: 'DELETE',
+                body: JSON.stringify({
+                    user_ids: userIds
+                })
+            });
+
+            showAlert('user', 'success', `成功删除 ${result.deleted_count} 个用户`);
+            clearUserSelection();
+            loadUsers();
+        } catch (error) {
+            showAlert('user', 'error', error.message);
+        } finally {
+            // 恢复按钮状态
+            buttons.forEach(btn => {
+                btn.disabled = false;
+            });
+            // 临时注释：initTableEvents()导致批量操作被重复调用
+            // TODO: 重构事件处理，避免每次操作后重新初始化
+            // initTableEvents();
+        }
+    });
 }
 
 // 删除用户
 async function deleteUser(userId) {
-    if (!confirm('确定要删除该用户吗？此操作不可恢复！')) {
-        return;
-    }
+    showConfirmModal({
+        title: '确认删除',
+        message: '确定要删除该用户吗？此操作不可恢复！',
+        type: 'danger'
+    }, async (confirmed) => {
+        if (!confirmed) return;
 
-    try {
-        await api(`/api/admin/users/${userId}`, {
-            method: 'DELETE'
-        });
+        try {
+            await api(`/api/admin/users/${userId}`, {
+                method: 'DELETE'
+            });
 
-        showAlert('user', 'success', '用户删除成功');
-        loadUsers();
-    } catch (error) {
-        showAlert('user', 'error', error.message);
-    }
+            showAlert('user', 'success', '用户删除成功');
+            loadUsers();
+        } catch (error) {
+            showAlert('user', 'error', error.message);
+        }
+    });
 }
 
 // 显示模型模态框
@@ -1391,41 +1245,17 @@ function showModelModal(modelId = null) {
     modal.classList.add('active');
 }
 
-// 更新选择状态（用于内联事件调用）
-function updateSelectionState() {
-    const checkboxes = document.querySelectorAll('.user-checkbox:checked');
-    state.selectedUserIds = new Set(Array.from(checkboxes).map(cb => cb.value));
-    updateUserFloatingActionBar();
-
-    // 更新"全选"复选框状态
-    const selectAll = document.getElementById('selectAllUsers');
-    const allCheckboxes = document.querySelectorAll('.user-checkbox');
-    if (allCheckboxes.length > 0) {
-        selectAll.checked = Array.from(allCheckboxes).every(cb => cb.checked);
-        selectAll.indeterminate = Array.from(allCheckboxes).some(cb => cb.checked) &&
-                                !Array.from(allCheckboxes).every(cb => cb.checked);
-    }
-}
-
-// 全选/取消全选
-function toggleSelectAll() {
-    const selectAll = document.getElementById('selectAllUsers');
-    const checkboxes = document.querySelectorAll('.user-checkbox');
-    checkboxes.forEach(cb => cb.checked = selectAll.checked);
-    updateSelectionState();
-}
-
-// 清除选择
-function clearSelection() {
-    document.querySelectorAll('.model-checkbox').forEach(cb => cb.checked = false);
-    document.getElementById('selectAllModels').checked = false;
-    state.selectedModels.clear();
-    updateFloatingActionBar();
-}
-
 // 关闭模型模态框
-function closeModelModal() {
-    document.getElementById('modelModal').classList.remove('active');
+function closeModelModal(event) {
+    // 阻止事件冒泡，避免触发遮罩层的关闭逻辑
+    if (event) {
+        event.stopPropagation();
+    }
+    const modal = document.getElementById('modelModal');
+    modal.classList.remove('active');
+    // 重置表单
+    document.getElementById('modelForm').reset();
+    document.getElementById('modelId').value = '';
 }
 
 // 编辑模型
@@ -1462,7 +1292,7 @@ async function saveModel(event) {
 
         closeModelModal();
         loadModels();
-    } catch (error) {
+        } catch (error) {
         showAlert('model', 'error', error.message);
     }
 }
@@ -1472,39 +1302,47 @@ async function toggleModelStatus(modelId, currentStatus) {
     const newStatus = currentStatus === 'active' ? 'inactive' : 'active';
     const action = newStatus === 'active' ? '启用' : '禁用';
 
-    if (!confirm(`确定要${action}该模型吗？`)) {
-        return;
-    }
+    showConfirmModal({
+        title: `确认${action}`,
+        message: `确定要${action}该模型吗？`,
+        type: 'warning'
+    }, async (confirmed) => {
+        if (!confirmed) return;
 
-    try {
-        await api(`/api/admin/models/${modelId}`, {
-            method: 'PUT',
-            body: JSON.stringify({ status: newStatus })
-        });
+        try {
+            await api(`/api/admin/models/${modelId}`, {
+                method: 'PUT',
+                body: JSON.stringify({ status: newStatus })
+            });
 
-        showAlert('model', 'success', `模型${action}成功`);
-        loadModels();
-    } catch (error) {
-        showAlert('model', 'error', error.message);
-    }
+            showAlert('model', 'success', `模型${action}成功`);
+            loadModels();
+        } catch (error) {
+            showAlert('model', 'error', error.message);
+        }
+    });
 }
 
 // 删除模型
 async function deleteModel(modelId) {
-    if (!confirm('确定要删除该模型吗？此操作不可恢复！')) {
-        return;
-    }
+    showConfirmModal({
+        title: '确认删除',
+        message: '确定要删除该模型吗？此操作不可恢复！',
+        type: 'danger'
+    }, async (confirmed) => {
+        if (!confirmed) return;
 
-    try {
-        await api(`/api/admin/models/${modelId}`, {
-            method: 'DELETE'
-        });
+        try {
+            await api(`/api/admin/models/${modelId}`, {
+                method: 'DELETE'
+            });
 
-        showAlert('model', 'success', '模型删除成功');
-        loadModels();
-    } catch (error) {
-        showAlert('model', 'error', error.message);
-    }
+            showAlert('model', 'success', '模型删除成功');
+            loadModels();
+        } catch (error) {
+            showAlert('model', 'error', error.message);
+        }
+    });
 }
 
 // 登出
