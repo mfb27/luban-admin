@@ -399,6 +399,13 @@ async function api(path, options = {}) {
             throw new Error('登录已过期，请重新登录');
         }
 
+        // 处理业务错误码 30000002（需要重新登录）
+        if (body?.code === 30000002) {
+            logout();
+            window.location.href = 'login.html';
+            throw new Error('登录已过期，请重新登录');
+        }
+
         // 检查是否是 APIResponse 错误格式
         if (body?.message) {
             throw new Error(body.message);
