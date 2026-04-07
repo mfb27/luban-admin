@@ -386,6 +386,15 @@ async function api(path, options = {}) {
         const body = isJSON ? await response.json() : await response.text();
 
         if (response.status >= 200 && response.status < 300) {
+            
+            // 处理业务错误码 30000002（需要重新登录）
+            if (body?.code === 30000002) {
+                console.error('code=30000002');
+                logout();
+                window.location.href = 'login.html';
+                throw new Error('登录已过期，请重新登录');
+            }
+            
             // Extract data from APIResponse structure if present
             if (body && body.data !== undefined) {
                 return body.data;
@@ -399,12 +408,6 @@ async function api(path, options = {}) {
             throw new Error('登录已过期，请重新登录');
         }
 
-        // 处理业务错误码 30000002（需要重新登录）
-        if (body?.code === 30000002) {
-            logout();
-            window.location.href = 'login.html';
-            throw new Error('登录已过期，请重新登录');
-        }
 
         // 检查是否是 APIResponse 错误格式
         if (body?.message) {
