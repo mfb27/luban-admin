@@ -696,6 +696,7 @@ function renderUsers(users) {
             <td>${user.id || 'N/A'}</td>
             <td>${user.name || 'N/A'}</td>
             <td>${user.email || 'N/A'}</td>
+            <td>${user.daily_chat_limit ?? 10}</td>
             <td>
                 <span class="status-badge ${statusClass}">
                     <span class="status-dot"></span>
@@ -1004,6 +1005,7 @@ function showUserModal(userId = null) {
     const form = document.getElementById('userForm');
     const title = document.getElementById('userModalTitle');
     const passwordGroup = document.getElementById('userPassword').closest('.form-group');
+    const passwordInput = document.getElementById('userPassword');
 
     form.reset();
 
@@ -1014,14 +1016,21 @@ function showUserModal(userId = null) {
             document.getElementById('userId').value = user.id;
             document.getElementById('userName').value = user.name;
             document.getElementById('userEmail').value = user.email;
+            document.getElementById('userDailyChatLimit').value = user.daily_chat_limit ?? 10;
             document.getElementById('userStatus').value = user.status;
-            // 编辑时不显示密码输入框
+            // 编辑时不显示密码输入框，并移除required属性
             passwordGroup.style.display = 'none';
+            passwordInput.removeAttribute('required');
+            passwordInput.removeAttribute('aria-required');
         }
     } else {
         title.textContent = '添加用户';
         document.getElementById('userId').value = '';
+        document.getElementById('userDailyChatLimit').value = 10;
+        // 添加用户时显示密码输入框，并添加required属性
         passwordGroup.style.display = 'block';
+        passwordInput.setAttribute('required', 'true');
+        passwordInput.setAttribute('aria-required', 'true');
     }
 
     modal.classList.add('active');
@@ -1053,6 +1062,7 @@ async function saveUser(event) {
     const userData = {
         name: document.getElementById('userName').value,
         email: document.getElementById('userEmail').value,
+        daily_chat_limit: parseInt(document.getElementById('userDailyChatLimit').value),
         status: document.getElementById('userStatus').value,
     };
 
@@ -1063,10 +1073,28 @@ async function saveUser(event) {
 
     try {
         if (userId) {
-            await api(`/api/admin/users/${userId}`, {
-                method: 'PUT',
-                body: JSON.stringify(userData)
-            });
+            // 编辑用户时，根据密码字段是否为空决定是否包含密码
+            const passwordInput = document.getElementById('userPassword');
+            if (passwordInput && passwordInput.value.trim() !== '') {
+                // 如果填写了密码，则包含密码字段
+                userData.password = passwordInput.value;
+                await api(`/api/admin/users/${userId}`, {
+                    method: 'PUT',
+                    body: JSON.stringify(userData)
+                });
+            } else {
+                // 如果没有填写密码，则不包含密码字段
+                const updateData = {
+                    name: userData.name,
+                    email: userData.email,
+                    daily_chat_limit: userData.daily_chat_limit,
+                    status: userData.status
+                };
+                await api(`/api/admin/users/${userId}`, {
+                    method: 'PUT',
+                    body: JSON.stringify(updateData)
+                });
+            }
             showAlert('user', 'success', '用户更新成功');
         } else {
             await api('/api/admin/users', {

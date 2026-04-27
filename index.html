@@ -198,6 +198,7 @@
                                         <th>ID</th>
                                         <th>用户名</th>
                                         <th>邮箱</th>
+                                        <th>每日对话次数限制</th>
                                         <th>状态</th>
                                         <th>创建时间</th>
                                         <th>最后登录</th>
@@ -384,6 +385,11 @@
                         <label for="userPassword" class="form-label">密码</label>
                         <input type="password" id="userPassword" class="form-input" required aria-required="true" placeholder="请输入密码" aria-describedby="passwordHint">
                         <div class="form-helper" id="passwordHint">密码长度至少6位</div>
+                    </div>
+                    <div class="form-group">
+                        <label for="userDailyChatLimit" class="form-label">每日对话次数限制</label>
+                        <input type="number" id="userDailyChatLimit" class="form-input" min="-1" step="1" value="10" aria-describedby="dailyChatLimitHint">
+                        <div class="form-helper" id="dailyChatLimitHint">-1表示不限制，0表示禁止对话，其他正数表示每天最多对话次数</div>
                     </div>
                     <div class="form-group">
                         <label for="userStatus" class="form-label">状态</label>
