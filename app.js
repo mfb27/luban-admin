@@ -3,7 +3,9 @@ const state = {
     token: localStorage.getItem('admin_token'),
     users: [],
     models: [],
+    apiProviders: [],
     selectedUserIds: new Set(),
+    selectedAPIProviders: new Set(),
     currentTab: 'dashboard',
     theme: localStorage.getItem('admin_theme') || 'light',
     selectedModels: new Set()
@@ -386,7 +388,7 @@ async function api(path, options = {}) {
         const body = isJSON ? await response.json() : await response.text();
 
         if (response.status >= 200 && response.status < 300) {
-            
+
             // 处理业务错误码 30000002（需要重新登录）
             if (body?.code === 30000002) {
                 console.error('code=30000002');
@@ -394,7 +396,12 @@ async function api(path, options = {}) {
                 window.location.href = 'login.html';
                 throw new Error('登录已过期，请重新登录');
             }
-            
+
+            // Check for non-zero error codes in response body
+            if (body && body.code !== undefined && body.code !== 0) {
+                throw new Error(body.message || '请求失败');
+            }
+
             // Extract data from APIResponse structure if present
             if (body && body.data !== undefined) {
                 return body.data;
@@ -480,6 +487,9 @@ async function switchTab(tabName) {
             break;
         case 'models':
             await loadModels();
+            break;
+        case 'api-providers':
+            await loadAPIProviders();
             break;
     }
 }
@@ -818,6 +828,8 @@ function renderModels(models) {
             const id = model.id || 'N/A';
             const name = model.name || 'N/A';
             const modelId = model.model_id || 'N/A';
+            const provider = state.apiProviders.find(p => p.id === model.provider_id);
+            const providerName = provider ? `${provider.name} (${provider.provider_type})` : 'N/A';
             const status = model.status || 'unknown';
             const description = model.description || '-';
             const createdAt = model.created_at ? formatDate(model.created_at) : 'N/A';
@@ -835,6 +847,7 @@ function renderModels(models) {
                 <td>${id}</td>
                 <td>${name}</td>
                 <td>${modelId}</td>
+                <td><span class="badge badge-info">${providerName}</span></td>
                 <td>
                     <span class="status-badge ${statusClass}">
                         <span class="status-dot"></span>
@@ -1265,6 +1278,16 @@ function showModelModal(modelId = null) {
 
     form.reset();
 
+    // 填充提供商下拉列表
+    const providerSelect = document.getElementById('modelProviderId');
+    providerSelect.innerHTML = '<option value="">请选择提供商</option>';
+    state.apiProviders.forEach(provider => {
+        const option = document.createElement('option');
+        option.value = provider.id;
+        option.textContent = `${provider.name} (${provider.provider_type})`;
+        providerSelect.appendChild(option);
+    });
+
     if (modelId) {
         const model = state.models.find(m => m.id === modelId);
         if (model) {
@@ -1272,6 +1295,7 @@ function showModelModal(modelId = null) {
             document.getElementById('modelId').value = model.id;
             document.getElementById('modelName').value = model.name;
             document.getElementById('modelIdInput').value = model.model_id;
+            document.getElementById('modelProviderId').value = model.provider_id || '';
             document.getElementById('modelStatus').value = model.status;
             document.getElementById('modelDescription').value = model.description || '';
         }
@@ -1309,6 +1333,7 @@ async function saveModel(event) {
     const modelData = {
         name: document.getElementById('modelName').value,
         model_id: document.getElementById('modelIdInput').value,
+        provider_id: document.getElementById('modelProviderId').value,
         status: document.getElementById('modelStatus').value,
         description: document.getElementById('modelDescription').value,
     };
@@ -1392,6 +1417,10 @@ function logout() {
 // 显示提示信息
 function showAlert(type, severity, message) {
     const container = document.getElementById(`${type}AlertContainer`);
+    if (!container) {
+        console.warn(`Alert container not found: ${type}AlertContainer`);
+        return;
+    }
 
     const alertEl = document.createElement('div');
     alertEl.className = `alert alert-${severity}`;
@@ -1469,4 +1498,323 @@ document.addEventListener('keydown', (e) => {
             overlay.classList.remove('active');
         });
     }
+});
+
+// ============ API 提供商管理 ============
+
+// 加载 API 提供商列表
+async function loadAPIProviders() {
+    try {
+        const data = await api('/api/admin/api-providers');
+        state.apiProviders = data.providers || [];
+        renderAPIProviders();
+    } catch (error) {
+        showAlert('apiProvider', 'error', '加载 API 提供商失败: ' + error.message);
+    }
+}
+
+// 渲染 API 提供商表格
+function renderAPIProviders() {
+    const tbody = document.getElementById('apiProviderTableBody');
+    tbody.innerHTML = '';
+
+    if (state.apiProviders.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td><input type="checkbox" class="form-checkbox api-provider-checkbox" data-provider-id=""></td>
+                <td colspan="10">
+                    <div class="empty-state">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                            <line x1="9" y1="9" x2="15" y2="15"/>
+                            <line x1="15" y1="9" x2="9" y2="15"/>
+                        </svg>
+                        <div class="empty-state-title">暂无 API 提供商数据</div>
+                    </div>
+                </td>
+            </tr>`;
+        return;
+    }
+
+    state.apiProviders.forEach(provider => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+            <td>
+                <input type="checkbox" class="form-checkbox api-provider-checkbox" data-provider-id="${provider.id}">
+            </td>
+            <td>${provider.id.substring(0, 12)}...</td>
+            <td>${provider.name}</td>
+            <td><span class="badge badge-info">${provider.provider_type || 'N/A'}</span></td>
+            <td><span class="api-key-display">${provider.api_key}</span></td>
+            <td>${provider.base_url || '-'}</td>
+            <td>${provider.anthropic_base_url || '-'}</td>
+            <td><span class="badge ${provider.status === 'active' ? 'badge-success' : 'badge-warning'}">${provider.status === 'active' ? '激活' : '禁用'}</span></td>
+            <td>${provider.priority}</td>
+            <td>${formatDate(provider.created_at)}</td>
+            <td>
+                <div class="action-buttons">
+                    <button class="btn btn-ghost btn-sm" onclick="editAPIProvider('${provider.id}')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                        </svg>
+                    </button>
+                    <button class="btn btn-ghost btn-sm" onclick="deleteAPIProvider('${provider.id}')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                            <polyline points="3 6 5 6 21 6"/>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                        </svg>
+                    </button>
+                </div>
+            </td>`;
+        tbody.appendChild(row);
+    });
+
+    // 绑定复选框事件
+    bindAPIProviderCheckboxEvents();
+}
+
+// 绑定 API 提供商复选框事件
+function bindAPIProviderCheckboxEvents() {
+    const checkboxes = document.querySelectorAll('.api-provider-checkbox');
+    checkboxes.forEach(checkbox => {
+        checkbox.addEventListener('change', () => {
+            const providerId = checkbox.dataset.provider_id;
+            if (providerId) {
+                if (checkbox.checked) {
+                    state.selectedAPIProviders.add(providerId);
+                } else {
+                    state.selectedAPIProviders.delete(providerId);
+                }
+                updateAPIProviderFloatingBar();
+            }
+        });
+    });
+
+    // 全选复选框
+    const selectAll = document.getElementById('selectAllAPIProviders');
+    if (selectAll) {
+        selectAll.checked = state.selectedAPIProviders.size === state.apiProviders.length;
+        selectAll.addEventListener('change', () => {
+            const checkboxes = document.querySelectorAll('.api-provider-checkbox[data-provider-id]');
+            checkboxes.forEach(cb => {
+                cb.checked = selectAll.checked;
+                const providerId = cb.dataset.provider_id;
+                if (selectAll.checked) {
+                    state.selectedAPIProviders.add(providerId);
+                } else {
+                    state.selectedAPIProviders.delete(providerId);
+                }
+            });
+            updateAPIProviderFloatingBar();
+        });
+    }
+}
+
+// 更新 API 提供商浮动操作栏
+function updateAPIProviderFloatingBar() {
+    const bar = document.getElementById('apiProviderFloatingActionBar');
+    const countEl = document.getElementById('apiProviderSelectedCount');
+    const count = state.selectedAPIProviders.size;
+
+    if (count > 0) {
+        bar.style.display = 'block';
+        countEl.textContent = count;
+    } else {
+        bar.style.display = 'none';
+    }
+}
+
+// 显示 API 提供商模态框
+function showAPIProviderModal() {
+    document.getElementById('apiProviderModalTitle').textContent = '添加 API 提供商';
+    document.getElementById('apiProviderForm').reset();
+    document.getElementById('apiProviderId').value = '';
+    document.getElementById('apiProviderModal').classList.add('active');
+}
+
+// 关闭 API 提供商模态框
+function closeAPIProviderModal() {
+    document.getElementById('apiProviderModal').classList.remove('active');
+}
+
+// 编辑 API 提供商
+async function editAPIProvider(providerId) {
+    try {
+        const provider = await api(`/api/admin/api-providers/${providerId}`);
+        document.getElementById('apiProviderModalTitle').textContent = '编辑 API 提供商';
+        document.getElementById('apiProviderId').value = provider.id;
+        document.getElementById('apiProviderName').value = provider.name;
+        document.getElementById('apiProviderType').value = provider.provider_type || 'openai';
+        document.getElementById('apiProviderKey').value = provider.api_key || '';
+        document.getElementById('apiProviderKey').placeholder = '输入 API Key';
+        document.getElementById('apiProviderBaseURL').value = provider.base_url || '';
+        document.getElementById('apiProviderAnthropicBaseURL').value = provider.anthropic_base_url || '';
+        document.getElementById('apiProviderStatus').value = provider.status;
+        document.getElementById('apiProviderPriority').value = provider.priority;
+        document.getElementById('apiProviderDescription').value = provider.description || '';
+        document.getElementById('apiProviderModal').classList.add('active');
+    } catch (error) {
+        showAlert('apiProvider', 'error', '加载提供商详情失败: ' + error.message);
+    }
+}
+
+// 保存 API 提供商
+async function saveAPIProvider(event) {
+    event.preventDefault();
+    const providerId = document.getElementById('apiProviderId').value;
+    const data = {
+        name: document.getElementById('apiProviderName').value,
+        provider_type: document.getElementById('apiProviderType').value,
+        api_key: document.getElementById('apiProviderKey').value,
+        base_url: document.getElementById('apiProviderBaseURL').value || '',
+        anthropic_base_url: document.getElementById('apiProviderAnthropicBaseURL').value || '',
+        status: document.getElementById('apiProviderStatus').value,
+        priority: parseInt(document.getElementById('apiProviderPriority').value) || 0,
+        description: document.getElementById('apiProviderDescription').value || ''
+    };
+
+    try {
+        if (providerId) {
+            await api(`/api/admin/api-providers/${providerId}`, {
+                method: 'PUT',
+                body: JSON.stringify(data)
+            });
+            showAlert('apiProvider', 'success', '更新提供商成功');
+        } else {
+            await api('/api/admin/api-providers', {
+                method: 'POST',
+                body: JSON.stringify(data)
+            });
+            showAlert('apiProvider', 'success', '添加提供商成功');
+        }
+        closeAPIProviderModal();
+        await loadAPIProviders();
+    } catch (error) {
+        showAlert('apiProvider', 'error', '保存提供商失败: ' + error.message);
+    }
+}
+
+// 删除 API 提供商
+async function deleteAPIProvider(providerId) {
+    showConfirmModal({
+        title: '删除提供商',
+        message: '确定要删除此 API 提供商吗？',
+        type: 'danger'
+    }, async () => {
+        try {
+            await api(`/api/admin/api-providers/${providerId}`, { method: 'DELETE' });
+            showAlert('apiProvider', 'success', '删除提供商成功');
+            await loadAPIProviders();
+        } catch (error) {
+            showAlert('apiProvider', 'error', '删除提供商失败: ' + error.message);
+        }
+    });
+}
+
+// 批量激活 API 提供商
+async function batchActivateProviders() {
+    if (state.selectedAPIProviders.size === 0) {
+        showAlert('apiProvider', 'warning', '请先选择提供商');
+        return;
+    }
+
+    showConfirmModal({
+        title: '批量激活',
+        message: `确定要激活选中的 ${state.selectedAPIProviders.size} 个提供商吗？`,
+        type: 'info'
+    }, async () => {
+        try {
+            await api('/api/admin/api-providers/batch/status', {
+                method: 'PUT',
+                body: JSON.stringify({
+                    provider_ids: Array.from(state.selectedAPIProviders),
+                    status: 'active'
+                })
+            });
+            showAlert('apiProvider', 'success', '批量激活成功');
+            state.selectedAPIProviders.clear();
+            await loadAPIProviders();
+        } catch (error) {
+            showAlert('apiProvider', 'error', '批量激活失败: ' + error.message);
+        }
+    });
+}
+
+// 批量禁用 API 提供商
+async function batchDeactivateProviders() {
+    if (state.selectedAPIProviders.size === 0) {
+        showAlert('apiProvider', 'warning', '请先选择提供商');
+        return;
+    }
+
+    showConfirmModal({
+        title: '批量禁用',
+        message: `确定要禁用选中的 ${state.selectedAPIProviders.size} 个提供商吗？`,
+        type: 'warning'
+    }, async () => {
+        try {
+            await api('/api/admin/api-providers/batch/status', {
+                method: 'PUT',
+                body: JSON.stringify({
+                    provider_ids: Array.from(state.selectedAPIProviders),
+                    status: 'inactive'
+                })
+            });
+            showAlert('apiProvider', 'success', '批量禁用成功');
+            state.selectedAPIProviders.clear();
+            await loadAPIProviders();
+        } catch (error) {
+            showAlert('apiProvider', 'error', '批量禁用失败: ' + error.message);
+        }
+    });
+}
+
+// 批量删除 API 提供商
+async function batchDeleteProviders() {
+    if (state.selectedAPIProviders.size === 0) {
+        showAlert('apiProvider', 'warning', '请先选择提供商');
+        return;
+    }
+
+    showConfirmModal({
+        title: '批量删除',
+        message: `确定要删除选中的 ${state.selectedAPIProviders.size} 个提供商吗？`,
+        type: 'danger'
+    }, async () => {
+        try {
+            await api('/api/admin/api-providers/batch', {
+                method: 'DELETE',
+                body: JSON.stringify({
+                    provider_ids: Array.from(state.selectedAPIProviders)
+                })
+            });
+            showAlert('apiProvider', 'success', '批量删除成功');
+            state.selectedAPIProviders.clear();
+            await loadAPIProviders();
+        } catch (error) {
+            showAlert('apiProvider', 'error', '批量删除失败: ' + error.message);
+        }
+    });
+}
+
+// 清除 API 提供商选择
+function clearProviderSelection() {
+    state.selectedAPIProviders.clear();
+    document.querySelectorAll('.api-provider-checkbox').forEach(cb => cb.checked = false);
+    document.getElementById('selectAllAPIProviders').checked = false;
+    updateAPIProviderFloatingBar();
+}
+
+// 绑定 API 提供商批量操作按钮事件
+document.addEventListener('DOMContentLoaded', () => {
+    const activateBtn = document.getElementById('batchActivateProviderBtn');
+    const deactivateBtn = document.getElementById('batchDeactivateProviderBtn');
+    const deleteBtn = document.getElementById('batchDeleteProviderBtn');
+    const clearBtn = document.getElementById('clearProviderSelectionBtn');
+
+    if (activateBtn) activateBtn.addEventListener('click', batchActivateProviders);
+    if (deactivateBtn) deactivateBtn.addEventListener('click', batchDeactivateProviders);
+    if (deleteBtn) deleteBtn.addEventListener('click', batchDeleteProviders);
+    if (clearBtn) clearBtn.addEventListener('click', clearProviderSelection);
 });
